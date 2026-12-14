@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go mod tidy
+      - run: go mod tidy -diff   # go.mod/go.sum are committed; fail if they drift
       - run: go vet ./...
       - run: go test -race ./...
 
@@ -28,7 +28,6 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go mod tidy
       - name: Build
         run: |
           mkdir dist

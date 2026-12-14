@@ -39,6 +39,10 @@ func upsert[K comparable, V any](m map[K]V, k K, v V, r *UpsertResult) {
 func (s *Mem) UpsertWorkouts(ws []model.Workout) (UpsertResult, error) {
 	var r UpsertResult
 	for _, w := range ws {
+		// Like SQLite: an update without a title keeps the stored one.
+		if old, ok := s.workouts[w.ID]; ok && w.Title == "" {
+			w.Title = old.Title
+		}
 		upsert(s.workouts, w.ID, w, &r)
 	}
 	return r, nil

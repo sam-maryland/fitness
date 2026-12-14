@@ -35,8 +35,7 @@ drive. Go, SQLite, one static binary. No agent, vendor or app is baked in.
 ## Setup
 
 ```sh
-go mod tidy            # fetches modernc.org/sqlite (pure Go, no cgo)
-go test ./...
+go test ./...          # Go 1.26+; SQLite is modernc.org/sqlite (pure Go, no cgo)
 go build -o workout ./cmd/workout
 ```
 
