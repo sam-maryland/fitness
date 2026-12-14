@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "source": "apple-health",
+  "workouts": [
+    {
+      "type": "cycling",
+      "start": "2026-12-13T17:00:00-05:00",
+      "end": "2026-12-13T17:45:30-05:00",
+      "duration_sec": 2700,
+      "distance_m": 21243,
+      "energy_kcal": 410,
+      "avg_hr": 132,
+      "max_hr": 158,
+      "indoor": true,
+      "source_name": "Peloton",
+      "title": "45 min Power Zone Endurance"
+    }
+  ],
+  "metrics": [
+    { "date": "2026-12-14", "metric": "resting_hr", "value": 54 },
+    { "date": "2026-12-14", "metric": "hrv_sdnn", "value": 46.5 },
+    { "date": "2026-12-14", "metric": "wrist_temp", "value": 35.6 },
+    { "date": "2026-12-13", "metric": "steps", "value": 8421 }
+  ],
+  "sleep": [
+    {
+      "date": "2026-12-14",
+      "start": "2026-12-13T22:48:00-05:00",
+      "end": "2026-12-14T06:12:00-05:00",
+      "asleep_sec": 25200,
+      "core_sec": 14400,
+      "deep_sec": 3900,
+      "rem_sec": 6900,
+      "awake_sec": 1500
+    }
+  ]
+}

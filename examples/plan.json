@@ -1,0 +1,13 @@
+{
+  "name": "Base + strength intro",
+  "notes": "Mostly Zone 2 riding, one quality ride, two short lifting sessions while learning the lifts, one easy run.",
+  "items": [
+    { "day": "mon", "type": "cycling",  "minutes": 45, "intensity": "z2" },
+    { "day": "tue", "type": "strength", "minutes": 40, "intensity": "heavy", "note": "squat, bench, row" },
+    { "day": "wed", "type": "cycling",  "minutes": 45, "intensity": "z2" },
+    { "day": "thu", "type": "cycling",  "minutes": 30, "intensity": "intervals" },
+    { "day": "fri", "type": "strength", "minutes": 40, "intensity": "heavy", "note": "deadlift, overhead press, pull-up" },
+    { "type": "running", "minutes": 30, "intensity": "easy", "note": "any day" },
+    { "type": "cycling", "minutes": 60, "intensity": "z2", "note": "weekend long-ish ride" }
+  ]
+}

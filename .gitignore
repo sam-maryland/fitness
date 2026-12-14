@@ -1,0 +1,7 @@
+/workout
+/dist/
+*.db
+*.db-wal
+*.db-shm
+export.zip
+export.xml
