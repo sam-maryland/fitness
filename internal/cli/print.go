@@ -23,7 +23,7 @@ func printToday(w io.Writer, v any) {
 	t := v.(analysis.TodayAdvice)
 	fmt.Fprintf(w, "%s  readiness: %s %s\n", t.Date, dot[t.Readiness.Status], strings.ToUpper(t.Readiness.Status))
 	for _, s := range t.Readiness.Signals {
-		fmt.Fprintf(w, "  %s %-14s %s\n", dot[s.Status], s.Name, s.Reason)
+		fmt.Fprintf(w, "  %s %-17s %s\n", dot[s.Status], s.Name, s.Reason)
 	}
 	if len(t.Done) > 0 {
 		fmt.Fprintln(w, "done today:")
@@ -82,7 +82,7 @@ func printReadiness(w io.Writer, v any) {
 	r := v.(analysis.ReadinessReport)
 	fmt.Fprintf(w, "%s  %s %s: %s\n", r.Date, dot[r.Status], strings.ToUpper(r.Status), r.Summary)
 	for _, s := range r.Signals {
-		fmt.Fprintf(w, "  %s %-14s %s\n", dot[s.Status], s.Name, s.Reason)
+		fmt.Fprintf(w, "  %s %-17s %s\n", dot[s.Status], s.Name, s.Reason)
 	}
 }
 

@@ -48,7 +48,7 @@ func Tools() []Tool {
 	return []Tool{
 		{
 			Name:        "today",
-			Description: "Start here for 'what should I do today?'. Returns today's planned sessions, workouts already done today, readiness (green/yellow/red with the reason for each signal), and concrete advice that downgrades hard sessions when recovery is poor.",
+			Description: "Start here for 'what should I do today?'. Returns today's planned sessions, workouts already done today, readiness (green/yellow/red with the reason for each signal, including acute HRV/resting-HR changes and respiratory rate), and concrete advice that downgrades hard sessions when recovery is poor.",
 			InputSchema: obj(dateProp),
 			handler: func(a *app.App, raw json.RawMessage) (any, error) {
 				d, err := decode[dateArg](raw)
@@ -72,7 +72,7 @@ func Tools() []Tool {
 		},
 		{
 			Name:        "readiness",
-			Description: "Recovery score for a date from HRV and resting HR (7-day vs 30-day personal baseline), last night's sleep, overnight wrist temperature, and training load (7-day vs prior 4 weeks). Signals without enough data are 'unknown' and do not count against readiness.",
+			Description: "Recovery score for a date from HRV and resting HR (7-day trend plus a 1–2 day acute check vs 30-day personal baseline), last night's sleep, overnight respiratory rate vs 30-day baseline (elevated rate can mean illness or poor recovery), overnight wrist temperature, and training load (7-day vs prior 4 weeks). A sudden HRV drop or resting HR spike flags even when the 7-day average still looks fine. Signals without enough data are 'unknown' and do not count against readiness.",
 			InputSchema: obj(dateProp),
 			handler: func(a *app.App, raw json.RawMessage) (any, error) {
 				d, err := decode[dateArg](raw)

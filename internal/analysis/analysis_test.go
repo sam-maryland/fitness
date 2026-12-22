@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -106,7 +107,7 @@ func TestReadiness(t *testing.T) {
 	for _, s := range r.Signals {
 		got[s.Name] = s.Status
 	}
-	if got["hrv"] != "red" || got["resting_hr"] != "green" || got["sleep"] != "green" || got["wrist_temp"] != "unknown" || got["training_load"] != "unknown" {
+	if got["hrv"] != "red" || got["resting_hr"] != "green" || got["sleep"] != "green" || got["respiratory_rate"] != "unknown" || got["wrist_temp"] != "unknown" || got["training_load"] != "unknown" {
 		t.Errorf("signals %v", got)
 	}
 	if r.Status != "red" {
@@ -121,6 +122,140 @@ func TestReadiness(t *testing.T) {
 	adv := Advise(day, []model.PlanItem{{Type: "cycling", Minutes: 30, Intensity: "intervals"}}, nil, r)
 	if !strings.Contains(adv.Advice[0], "Swap") {
 		t.Errorf("red readiness should swap intervals: %v", adv.Advice)
+	}
+}
+
+func signalByName(r ReadinessReport, name string) Signal {
+	for _, s := range r.Signals {
+		if s.Name == name {
+			return s
+		}
+	}
+	return Signal{}
+}
+
+func TestRespiratoryRateSpikeDec22(t *testing.T) {
+	day := at("2026-12-22", 0)
+	// 30-day baseline ending 12-21 around 16.36 breaths/min, SD ~0.69; today jumps to 19.2.
+	rr := series("2026-11-22", 30, func(i int) float64 {
+		return 16.36 + float64((i%3)-1)*0.69
+	})
+	rr["2026-12-22"] = 19.2
+	sig := respSignal(day, rr)
+	if sig.Status != "red" {
+		t.Errorf("Dec 22 respiratory spike should be red, got %s: %s", sig.Status, sig.Reason)
+	}
+	if !strings.Contains(sig.Reason, "illness") {
+		t.Errorf("reason should mention illness: %s", sig.Reason)
+	}
+
+	r := Readiness(ReadinessInput{Date: day, Metrics: map[string]Series{model.MetricRespiratory: rr}})
+	if r.Status != "red" {
+		t.Errorf("overall readiness %s, want red from respiratory rate", r.Status)
+	}
+}
+
+func TestRespiratoryRateMissingIsUnknown(t *testing.T) {
+	day := at("2026-12-22", 0)
+	hrv := series("2026-11-16", 37, func(int) float64 { return 45 })
+	rhr := series("2026-11-16", 37, func(int) float64 { return 55 })
+	sleep := map[string]model.SleepNight{"2026-12-22": {Date: "2026-12-22", AsleepSec: 7.5 * 3600}}
+	r := Readiness(ReadinessInput{
+		Date:    day,
+		Metrics: map[string]Series{model.MetricHRV: hrv, model.MetricRestingHR: rhr},
+		Sleep:   sleep,
+	})
+	sig := signalByName(r, "respiratory_rate")
+	if sig.Status != "unknown" {
+		t.Errorf("missing respiratory rate should be unknown, got %s: %s", sig.Status, sig.Reason)
+	}
+	if r.Status != "green" {
+		t.Errorf("missing respiratory rate should not penalize readiness, got %s", r.Status)
+	}
+}
+
+func TestAcuteHRVDropDespiteGreenWeek(t *testing.T) {
+	day := at("2026-12-22", 0)
+	// Baseline ~41 ms with SD large enough that a 7-day mean of ~38 stays green,
+	// while Dec 21–22 at 33 and 32 pull the 2-day mean through the acute bar.
+	hrv := series("2026-11-16", 30, func(i int) float64 {
+		return 41.1 + float64((i%5)-2)*3.85 // SD near 7.7
+	})
+	week := []float64{44, 49, 40, 38, 42, 33, 32} // Dec 16–22
+	start, _ := time.ParseInLocation(model.DateLayout, "2026-12-16", ny)
+	for i, v := range week {
+		hrv[start.AddDate(0, 0, i).Format(model.DateLayout)] = v
+	}
+	sig := hrvSignal(day, hrv)
+	if sig.Status != "yellow" && sig.Status != "red" {
+		t.Errorf("acute HRV drop should flag yellow/red even if the week looks fine, got %s: %s", sig.Status, sig.Reason)
+	}
+	if !strings.Contains(sig.Reason, "sudden HRV drop") && !strings.Contains(sig.Reason, "last 2 days") {
+		t.Errorf("reason should mention the acute drop: %s", sig.Reason)
+	}
+
+	// Confirm the 7-day mean alone would still have been green.
+	recent := window(hrv, day, RecentDays)
+	base := window(hrv, day.AddDate(0, 0, -RecentDays), BaselineDays)
+	rm, _ := meanSD(recent)
+	bm, bsd := meanSD(base)
+	bsd = math.Max(bsd, bm*0.05)
+	z := (rm - bm) / bsd
+	if z <= HRVYellowZ {
+		t.Fatalf("fixture 7-day HRV z=%.2f should still be green so the acute check is what fires", z)
+	}
+}
+
+func TestAcuteRestingHRSpikeDespiteGreenWeek(t *testing.T) {
+	day := at("2026-12-22", 0)
+	rhr := series("2026-11-16", 30, func(int) float64 { return 64.7 })
+	week := []float64{64, 64, 65, 64, 65, 70, 70} // Dec 16–22; 7-day mean stays under +3
+	start, _ := time.ParseInLocation(model.DateLayout, "2026-12-16", ny)
+	for i, v := range week {
+		rhr[start.AddDate(0, 0, i).Format(model.DateLayout)] = v
+	}
+	sig := rhrSignal(day, rhr)
+	if sig.Status != "yellow" && sig.Status != "red" {
+		t.Errorf("acute resting HR spike should flag yellow/red even if the week looks fine, got %s: %s", sig.Status, sig.Reason)
+	}
+	if !strings.Contains(sig.Reason, "sudden resting HR rise") && !strings.Contains(sig.Reason, "last 2 days") {
+		t.Errorf("reason should mention the acute rise: %s", sig.Reason)
+	}
+
+	recent := window(rhr, day, RecentDays)
+	base := window(rhr, day.AddDate(0, 0, -RecentDays), BaselineDays)
+	rm, _ := meanSD(recent)
+	bm, _ := meanSD(base)
+	if rm-bm >= RHRYellowBPM {
+		t.Fatalf("fixture 7-day resting HR diff=%.2f should still be green so the acute check is what fires", rm-bm)
+	}
+}
+
+func TestNormalSingleDayVarianceNotRed(t *testing.T) {
+	day := at("2026-12-22", 0)
+	hrv := series("2026-11-16", 37, func(i int) float64 {
+		return 41.1 + float64((i%5)-2)*3.85
+	})
+	// One ordinary low day after a normal yesterday: 2-day mean stays near baseline.
+	hrv["2026-12-21"] = 41
+	hrv["2026-12-22"] = 34 // about −1 SD, typical daily noise
+	if sig := hrvSignal(day, hrv); sig.Status == "red" {
+		t.Errorf("normal single-day HRV dip should not be red: %s", sig.Reason)
+	}
+
+	rhr := series("2026-11-16", 37, func(int) float64 { return 64.7 })
+	rhr["2026-12-21"] = 65
+	rhr["2026-12-22"] = 67 // +2.3 bpm, ordinary day-to-day noise
+	if sig := rhrSignal(day, rhr); sig.Status == "red" {
+		t.Errorf("normal single-day resting HR bump should not be red: %s", sig.Reason)
+	}
+
+	rr := series("2026-11-22", 31, func(i int) float64 {
+		return 16.36 + float64((i%3)-1)*0.4
+	})
+	rr["2026-12-22"] = 16.8 // +0.4 breaths/min
+	if sig := respSignal(day, rr); sig.Status != "green" {
+		t.Errorf("normal respiratory-rate variance should stay green, got %s: %s", sig.Status, sig.Reason)
 	}
 }
 
