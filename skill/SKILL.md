@@ -88,8 +88,11 @@ Export All Health Data) and run:
 
 ## Limits
 
-- Readiness needs about 2 weeks of HRV/resting HR and 4 weeks of workouts
-  before those signals stop reading "unknown". That is expected, not a bug.
+- Readiness needs about 2 weeks of HRV/resting HR, about 10 days of
+  respiratory rate, and 4 weeks of workouts before those signals stop
+  reading "unknown". That is expected, not a bug. A sudden HRV drop,
+  resting-HR spike, or elevated respiratory rate can flag illness even
+  when the 7-day averages still look fine.
 - You can program lifting, but you cannot watch form. Suggest a coach or
   video check for new compound lifts.
 - This is training guidance, not medical advice. Chest pain, dizziness or

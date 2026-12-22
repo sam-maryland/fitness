@@ -88,11 +88,16 @@ with *your own* baseline:
 | Signal | Yellow | Red |
 |---|---|---|
 | HRV, 7-day mean vs prior 30 days | ≤ −1 SD | ≤ −2 SD |
+| HRV, last 1–2 days vs the same baseline (catches a sudden drop the week can hide) | ≤ −1 SD over 2 days, or ≤ −1.5 SD on a single day | ≤ −2 SD over 2 days, or ≤ −2.5 SD on a single day |
 | Resting HR, 7-day mean vs prior 30 days | +3 bpm | +6 bpm |
+| Resting HR, last 1–2 days vs the same baseline | +3 bpm over 2 days, or +4 bpm on a single day | +6 bpm over 2 days, or +7 bpm on a single day |
 | Last night's sleep | < 6 h, or 1.5 h under your average | < 5 h |
+| Respiratory rate, last night vs prior 30 days | +1.0 breaths/min or +2 SD | +2.0 breaths/min or +3 SD |
 | Overnight wrist temp vs baseline | +0.5 °C | +1.0 °C |
 | Training load, last 7 days vs prior 4-week average (golf, walking and mobility excluded) | ratio 1.5 | ratio 2.0 |
 
+HRV and resting HR take the worse of the 7-day trend and the acute 1–2 day
+check. Elevated respiratory rate can indicate illness or poor recovery.
 Overall readiness is red if any signal is red or two are yellow, yellow if
 one is yellow, green otherwise. Missing data makes a signal "unknown" and
 never counts against you.

@@ -9,22 +9,38 @@ import (
 )
 
 // Readiness thresholds. Every signal is compared with your own baseline,
-// never a population norm, and uses multi-day averages where single-day
-// values are too noisy to act on (HRV especially).
+// never a population norm. HRV and resting HR keep a 7-day trend check so
+// ordinary day-to-day noise does not dominate, plus a 1–2 day acute check
+// so a sudden drop or spike is not washed out by good days earlier in the
+// week. Respiratory rate and wrist temperature use last night vs baseline.
 const (
-	BaselineDays   = 30 // baseline window, ending before the recent window
-	RecentDays     = 7  // recent window for HRV / resting HR
-	MinBaselineN   = 10 // need at least this many baseline days to judge
-	HRVYellowZ     = -1.0
-	HRVRedZ        = -2.0
-	RHRYellowBPM   = 3.0 // 7-day mean above baseline by this much
-	RHRRedBPM      = 6.0
-	SleepYellowHrs = 6.0
-	SleepRedHrs    = 5.0
-	TempYellowC    = 0.5 // last night vs baseline
-	TempRedC       = 1.0
-	ACWRYellow     = 1.5 // acute (7d) : chronic (28d weekly avg) training minutes, excluding model.NonTrainingTypes
-	ACWRRed        = 2.0
+	BaselineDays          = 30 // baseline window, ending before the recent window
+	RecentDays            = 7  // recent window for HRV / resting HR
+	AcuteDays             = 2  // today + yesterday for sudden recovery changes
+	MinBaselineN          = 10 // need at least this many baseline days to judge
+	HRVYellowZ            = -1.0
+	HRVRedZ               = -2.0
+	HRVAcuteYellowZ       = -1.0 // 2-day mean; same bar as the 7-day check
+	HRVAcuteRedZ          = -2.0
+	HRVAcute1DayYellowZ   = -1.5 // single day is noisier, so the bar is stricter
+	HRVAcute1DayRedZ      = -2.5
+	RHRYellowBPM          = 3.0 // 7-day mean above baseline by this much
+	RHRRedBPM             = 6.0
+	RHRAcuteYellowBPM     = 3.0
+	RHRAcuteRedBPM        = 6.0
+	RHRAcute1DayYellowBPM = 4.0
+	RHRAcute1DayRedBPM    = 7.0
+	SleepYellowHrs        = 6.0
+	SleepRedHrs           = 5.0
+	TempYellowC           = 0.5 // last night vs baseline
+	TempRedC              = 1.0
+	RRYellowBrPM          = 1.0 // breaths/min above baseline
+	RRRedBrPM             = 2.0
+	RRYellowZ             = 2.0
+	RRRedZ                = 3.0
+	RRMinSD               = 0.3 // floor so a very stable RR baseline still uses z-scores
+	ACWRYellow            = 1.5 // acute (7d) : chronic (28d weekly avg) training minutes, excluding model.NonTrainingTypes
+	ACWRRed               = 2.0
 )
 
 // Signal is one input to readiness, with the reason in plain words.
@@ -64,6 +80,7 @@ func Readiness(in ReadinessInput) ReadinessReport {
 		hrvSignal(d, in.Metrics[model.MetricHRV]),
 		rhrSignal(d, in.Metrics[model.MetricRestingHR]),
 		sleepSignal(d, in.Sleep),
+		respSignal(d, in.Metrics[model.MetricRespiratory]),
 		tempSignal(d, in.Metrics[model.MetricWristTemp]),
 		loadSignal(d, in.Workouts),
 	)
@@ -125,29 +142,106 @@ func meanSD(v []float64) (float64, float64) {
 
 func r1(v float64) *float64 { x := math.Round(v*10) / 10; return &x }
 
+func statusRank(s string) int {
+	switch s {
+	case "red":
+		return 3
+	case "yellow":
+		return 2
+	case "green":
+		return 1
+	default:
+		return 0
+	}
+}
+
+func worseStatus(a, b string) string {
+	if statusRank(b) > statusRank(a) {
+		return b
+	}
+	return a
+}
+
+// latestOnOrBefore returns the most recent value on d or up to maxAgeDays earlier.
+func latestOnOrBefore(s Series, d time.Time, maxAgeDays int) (time.Time, float64, bool) {
+	for i := 0; i <= maxAgeDays; i++ {
+		day := d.AddDate(0, 0, -i)
+		if v, ok := s[day.Format(model.DateLayout)]; ok {
+			return day, v, true
+		}
+	}
+	return time.Time{}, 0, false
+}
+
 func hrvSignal(d time.Time, s Series) Signal {
 	sig := Signal{Name: "hrv"}
 	recent := window(s, d, RecentDays)
 	base := window(s, d.AddDate(0, 0, -RecentDays), BaselineDays)
-	if len(recent) < 3 || len(base) < MinBaselineN {
-		sig.Status, sig.Reason = "unknown", "need 3+ HRV readings this week and 10+ in the prior 30 days"
+	acute := window(s, d, AcuteDays)
+	if len(base) < MinBaselineN || (len(recent) < 3 && len(acute) == 0) {
+		sig.Status, sig.Reason = "unknown", "need 3+ HRV readings this week (or 1+ in the last 2 days) and 10+ in the prior 30 days"
 		return sig
 	}
-	rm, _ := meanSD(recent)
 	bm, bsd := meanSD(base)
 	bsd = math.Max(bsd, bm*0.05) // floor so a very stable baseline doesn't make tiny dips look dramatic
-	z := (rm - bm) / bsd
-	sig.Value, sig.Base = r1(rm), r1(bm)
-	pct := (rm - bm) / bm * 100
-	switch {
-	case z <= HRVRedZ:
-		sig.Status = "red"
-	case z <= HRVYellowZ:
-		sig.Status = "yellow"
-	default:
-		sig.Status = "green"
+	sig.Base = r1(bm)
+
+	trendStatus, trendReason := "unknown", ""
+	if len(recent) >= 3 {
+		rm, _ := meanSD(recent)
+		z := (rm - bm) / bsd
+		sig.Value = r1(rm)
+		pct := (rm - bm) / bm * 100
+		switch {
+		case z <= HRVRedZ:
+			trendStatus = "red"
+		case z <= HRVYellowZ:
+			trendStatus = "yellow"
+		default:
+			trendStatus = "green"
+		}
+		trendReason = fmt.Sprintf("7-day HRV %.0f ms vs 30-day baseline %.0f ms (%+.0f%%, %+.1f SD)", rm, bm, pct, z)
 	}
-	sig.Reason = fmt.Sprintf("7-day HRV %.0f ms vs 30-day baseline %.0f ms (%+.0f%%, %+.1f SD)", rm, bm, pct, z)
+
+	acuteStatus, acuteReason := "unknown", ""
+	if len(acute) > 0 {
+		am, _ := meanSD(acute)
+		z := (am - bm) / bsd
+		yellowZ, redZ := HRVAcuteYellowZ, HRVAcuteRedZ
+		label := "last 2 days"
+		if len(acute) == 1 {
+			yellowZ, redZ = HRVAcute1DayYellowZ, HRVAcute1DayRedZ
+			label = "latest day"
+		}
+		switch {
+		case z <= redZ:
+			acuteStatus = "red"
+		case z <= yellowZ:
+			acuteStatus = "yellow"
+		default:
+			acuteStatus = "green"
+		}
+		acuteReason = fmt.Sprintf("%s HRV %.0f ms vs baseline %.0f ms (%+.1f SD)", label, am, bm, z)
+		if statusRank(acuteStatus) > statusRank(trendStatus) {
+			sig.Value = r1(am)
+		}
+	}
+
+	sig.Status = worseStatus(trendStatus, acuteStatus)
+	switch {
+	case statusRank(acuteStatus) > statusRank(trendStatus) && acuteReason != "":
+		if trendReason != "" {
+			sig.Reason = acuteReason + " (sudden HRV drop); " + trendReason
+		} else {
+			sig.Reason = acuteReason + " (sudden HRV drop)"
+		}
+	case trendReason != "" && statusRank(acuteStatus) >= statusRank("yellow"):
+		sig.Reason = trendReason + "; " + acuteReason
+	case trendReason != "":
+		sig.Reason = trendReason
+	default:
+		sig.Reason = acuteReason
+	}
 	return sig
 }
 
@@ -155,23 +249,69 @@ func rhrSignal(d time.Time, s Series) Signal {
 	sig := Signal{Name: "resting_hr"}
 	recent := window(s, d, RecentDays)
 	base := window(s, d.AddDate(0, 0, -RecentDays), BaselineDays)
-	if len(recent) < 3 || len(base) < MinBaselineN {
-		sig.Status, sig.Reason = "unknown", "need 3+ resting HR readings this week and 10+ in the prior 30 days"
+	acute := window(s, d, AcuteDays)
+	if len(base) < MinBaselineN || (len(recent) < 3 && len(acute) == 0) {
+		sig.Status, sig.Reason = "unknown", "need 3+ resting HR readings this week (or 1+ in the last 2 days) and 10+ in the prior 30 days"
 		return sig
 	}
-	rm, _ := meanSD(recent)
 	bm, _ := meanSD(base)
-	diff := rm - bm
-	sig.Value, sig.Base = r1(rm), r1(bm)
-	switch {
-	case diff >= RHRRedBPM:
-		sig.Status = "red"
-	case diff >= RHRYellowBPM:
-		sig.Status = "yellow"
-	default:
-		sig.Status = "green"
+	sig.Base = r1(bm)
+
+	trendStatus, trendReason := "unknown", ""
+	if len(recent) >= 3 {
+		rm, _ := meanSD(recent)
+		diff := rm - bm
+		sig.Value = r1(rm)
+		switch {
+		case diff >= RHRRedBPM:
+			trendStatus = "red"
+		case diff >= RHRYellowBPM:
+			trendStatus = "yellow"
+		default:
+			trendStatus = "green"
+		}
+		trendReason = fmt.Sprintf("7-day resting HR %.0f bpm vs baseline %.0f bpm (%+.1f)", rm, bm, diff)
 	}
-	sig.Reason = fmt.Sprintf("7-day resting HR %.0f bpm vs baseline %.0f bpm (%+.1f)", rm, bm, diff)
+
+	acuteStatus, acuteReason := "unknown", ""
+	if len(acute) > 0 {
+		am, _ := meanSD(acute)
+		diff := am - bm
+		yellow, red := RHRAcuteYellowBPM, RHRAcuteRedBPM
+		label := "last 2 days"
+		if len(acute) == 1 {
+			yellow, red = RHRAcute1DayYellowBPM, RHRAcute1DayRedBPM
+			label = "latest day"
+		}
+		switch {
+		case diff >= red:
+			acuteStatus = "red"
+		case diff >= yellow:
+			acuteStatus = "yellow"
+		default:
+			acuteStatus = "green"
+		}
+		acuteReason = fmt.Sprintf("%s resting HR %.0f bpm vs baseline %.0f bpm (%+.1f)", label, am, bm, diff)
+		if statusRank(acuteStatus) > statusRank(trendStatus) {
+			sig.Value = r1(am)
+		}
+	}
+
+	sig.Status = worseStatus(trendStatus, acuteStatus)
+	switch {
+	case statusRank(acuteStatus) > statusRank(trendStatus) && acuteReason != "":
+		if trendReason != "" {
+			sig.Reason = acuteReason + " (sudden resting HR rise); " + trendReason
+		} else {
+			sig.Reason = acuteReason + " (sudden resting HR rise)"
+		}
+	case trendReason != "" && statusRank(acuteStatus) >= statusRank("yellow"):
+		sig.Reason = trendReason + "; " + acuteReason
+	case trendReason != "":
+		sig.Reason = trendReason
+	default:
+		sig.Reason = acuteReason
+	}
 	return sig
 }
 
@@ -208,6 +348,39 @@ func sleepSignal(d time.Time, nights map[string]model.SleepNight) Signal {
 	} else {
 		sig.Reason = fmt.Sprintf("slept %.1f h last night", hrs)
 	}
+	return sig
+}
+
+func respSignal(d time.Time, s Series) Signal {
+	sig := Signal{Name: "respiratory_rate"}
+	when, v, ok := latestOnOrBefore(s, d, 1) // today, else yesterday's overnight value
+	if !ok {
+		sig.Status, sig.Reason = "unknown", "no respiratory rate last night or not enough baseline"
+		return sig
+	}
+	base := window(s, when.AddDate(0, 0, -1), BaselineDays)
+	if len(base) < MinBaselineN {
+		sig.Status, sig.Reason = "unknown", "no respiratory rate last night or not enough baseline"
+		return sig
+	}
+	bm, bsd := meanSD(base)
+	bsd = math.Max(bsd, RRMinSD)
+	dev := v - bm
+	z := dev / bsd
+	sig.Value, sig.Base = r1(v), r1(bm)
+	switch {
+	case dev >= RRRedBrPM || z >= RRRedZ:
+		sig.Status = "red"
+	case dev >= RRYellowBrPM || z >= RRYellowZ:
+		sig.Status = "yellow"
+	default:
+		sig.Status = "green"
+	}
+	whenLabel := "today"
+	if when.Format(model.DateLayout) != d.Format(model.DateLayout) {
+		whenLabel = "yesterday"
+	}
+	sig.Reason = fmt.Sprintf("respiratory rate %.1f breaths/min %s vs baseline %.1f (%+.1f, %+.1f SD; elevated respiratory rate can mean illness or poor recovery)", v, whenLabel, bm, dev, z)
 	return sig
 }
 
